@@ -1,0 +1,15 @@
+{
+  "name": "Star Lantern",
+  "short_name": "Star Lantern",
+  "description": "Steer a lantern boat across a night lake, catch falling stars and dodge meteors.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0a0c26",
+  "theme_color": "#0a0c26",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
