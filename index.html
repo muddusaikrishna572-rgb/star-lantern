@@ -36,6 +36,22 @@ body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-s
 .lives i{width:14px;height:14px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px var(--gold)}
 .lives i.off{background:#2b2e5c;box-shadow:none}
 .combo{font:600 15px Fredoka,sans-serif;color:var(--pink);min-width:3ch}
+.user{position:relative}
+.user>button{display:flex;align-items:center;gap:8px;height:44px;padding:0 10px 0 4px;border-radius:999px;border:1px solid var(--edge);background:var(--panel);color:var(--ink);font:600 15px Fredoka,sans-serif;cursor:pointer}
+.user>button:hover{background:#242862}
+.user img,.user .ini{width:34px;height:34px;border-radius:50%;flex:none;object-fit:cover}
+.user .ini{display:grid;place-items:center;background:var(--gold);color:#2a1d00;font:700 16px Fredoka,sans-serif}
+.user .menu{position:absolute;right:0;top:52px;z-index:5;background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:12px;min-width:220px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.user .menu p{margin:0 0 10px;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.user .menu p b{display:block;color:var(--ink);font-size:16px}
+.ghost{width:100%;height:44px;border-radius:12px;border:1px solid var(--edge);background:transparent;color:var(--ink);font:600 16px Fredoka,sans-serif;cursor:pointer}
+.ghost:hover{background:#242862}
+.gbtn{display:flex;justify-content:center;min-height:44px;margin:4px 0 10px}
+.note{font-size:13px;color:var(--dim);margin:10px 0 0}
+.err{color:#ffb4a3}
+@media(max-width:600px){.user .name{display:none}.user>button{padding:0 4px}}
+.bar{position:relative;z-index:10}
+@media(max-width:520px){.bar h1{display:none}.bar{gap:8px;justify-content:flex-end}.combo{margin-right:auto}.icon,.user>button{width:40px;height:40px}.user>button{justify-content:center}.lives i{width:12px;height:12px}.user .menu{top:48px}}
 .icon{width:44px;height:44px;border-radius:12px;border:1px solid var(--edge);background:var(--panel);color:var(--ink);font:700 18px Fredoka,sans-serif;cursor:pointer}
 .icon:hover{background:#242862}
 .icon svg{width:22px;height:22px;vertical-align:middle}
@@ -72,6 +88,13 @@ body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-s
   <div class="lives" id="lives" aria-label="Lives"></div>
   <div class="stat"><b id="score">0</b><span>Score</span></div>
   <div class="stat"><b id="best">0</b><span>Best</span></div>
+  <div class="user" id="user" hidden>
+    <button id="userBtn" aria-haspopup="true" aria-expanded="false"><span id="avatar"></span><span class="name" id="userName"></span></button>
+    <div class="menu" id="userMenu" hidden>
+      <p>Signed in as<b id="menuName"></b><span id="menuEmail"></span></p>
+      <button class="ghost" id="signOutBtn">Sign out</button>
+    </div>
+  </div>
   <button class="icon" id="muteBtn" aria-label="Mute sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
   <button class="icon" id="pauseBtn" aria-label="Pause">II</button>
 </header>
@@ -79,7 +102,13 @@ body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-s
 <main class="stage" id="stage">
   <canvas id="cv"></canvas>
   <div class="overlay" id="overlay">
-    <div class="card" id="startCard">
+    <div class="card" id="signCard" hidden>
+      <h2>Star Lantern</h2>
+      <p>Sign in with your Google account to start playing.</p>
+      <div class="gbtn" id="gbtn"></div>
+      <p class="note" id="signMsg">Loading Google sign-in...</p>
+    </div>
+    <div class="card" id="startCard" hidden>
       <h2>Star Lantern</h2>
       <p>Row your lantern boat across the lake and catch the stars before they sink.</p>
       <ul>
@@ -138,8 +167,61 @@ const sfx={
 };
 function setMute(m){muted=m;try{localStorage.setItem('starLanternMute',m?'1':'0')}catch(e){}const b=document.getElementById('muteBtn');b.classList.toggle('muted',m);b.setAttribute('aria-label',m?'Turn sound on':'Mute sound');if(!m){audio();tone(784,0.12,'triangle',0.12)}}
 
-function loadBest(d){let b=d&&d.best||0;try{b=Math.max(b,+localStorage.getItem('starLanternBest')||0)}catch(e){}S.best=b}
-function saveBest(){try{localStorage.setItem('starLanternBest',String(S.best))}catch(e){}}
+const bestKey=()=>'starLanternBest:'+(user?user.sub:'guest');
+function loadBest(){let b=0;try{b=+localStorage.getItem(bestKey())||+localStorage.getItem('starLanternBest')||0}catch(e){}S.best=b;hud()}
+function saveBest(){try{localStorage.setItem(bestKey(),String(S.best))}catch(e){}}
+
+// ---------- Google sign-in ----------
+// Paste the OAuth Web client ID from Google Cloud Console here:
+const GOOGLE_CLIENT_ID='PASTE_YOUR_CLIENT_ID.apps.googleusercontent.com';
+const SESSION_DAYS=30;
+let user=null,gsiReady=false;
+function readSession(){try{const u=JSON.parse(localStorage.getItem('starLanternUser')||'null');if(u&&u.until>Date.now())return u}catch(e){}return null}
+function writeSession(u){try{u?localStorage.setItem('starLanternUser',JSON.stringify(u)):localStorage.removeItem('starLanternUser')}catch(e){}}
+function decodeJwt(t){const b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');const json=decodeURIComponent(atob(b).split('').map(c=>'%'+('00'+c.charCodeAt(0).toString(16)).slice(-2)).join(''));return JSON.parse(json)}
+function onCredential(res){
+  try{
+    const c=decodeJwt(res.credential);
+    if(c.aud!==GOOGLE_CLIENT_ID||c.exp*1000<Date.now())throw new Error('bad token');
+    user={sub:c.sub,name:c.name||c.email,first:c.given_name||(c.name||'Player').split(' ')[0],email:c.email||'',picture:c.picture||'',until:Date.now()+SESSION_DAYS*864e5};
+    writeSession(user);signedIn();
+  }catch(e){setSignMsg('Sign-in did not work. Please try again.',true)}
+}
+function setSignMsg(t,bad){const m=$('signMsg');m.textContent=t;m.classList.toggle('err',!!bad)}
+function renderUser(){
+  const box=$('user');box.hidden=!user;if(!user)return;
+  const av=$('avatar');av.textContent='';
+  if(user.picture){const i=document.createElement('img');i.src=user.picture;i.alt='';i.referrerPolicy='no-referrer';i.onerror=()=>{av.textContent='';av.append(initial())};av.append(i)}else av.append(initial());
+  $('userName').textContent=user.first;$('menuName').textContent=user.name;$('menuEmail').textContent=user.email;
+}
+function initial(){const s=document.createElement('span');s.className='ini';s.textContent=(user.first||'?')[0].toUpperCase();return s}
+function signedIn(){renderUser();loadBest();$('startCard').querySelector('p').textContent='Welcome, '+user.first+'! Row your lantern boat across the lake and catch the stars before they sink.';S.mode='start';show('startCard')}
+function signOut(){
+  $('userMenu').hidden=true;
+  try{window.google&&google.accounts.id.disableAutoSelect()}catch(e){}
+  user=null;writeSession(null);renderUser();S.mode='signin';pose();showSignIn();
+}
+function showSignIn(){
+  show('signCard');
+  if(GOOGLE_CLIENT_ID.startsWith('PASTE')){setSignMsg('Google sign-in is not set up yet: the client ID is missing.',true);return}
+  if(gsiReady){drawGoogleButton();return}
+  if(!navigator.onLine){setSignMsg('Connect to the internet to sign in.',true)}
+  if(document.getElementById('gsiScript'))return;
+  const sc=document.createElement('script');sc.id='gsiScript';sc.src='https://accounts.google.com/gsi/client';sc.async=true;
+  sc.onload=()=>{try{google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:onCredential,auto_select:true,cancel_on_tap_outside:true});gsiReady=true;if(S.mode==='signin')drawGoogleButton()}catch(e){setSignMsg('Google sign-in could not start.',true)}};
+  sc.onerror=()=>{sc.remove();setSignMsg('Could not reach Google. Check your internet and try again.',true)};
+  document.head.append(sc);
+}
+function drawGoogleButton(){
+  const g=$('gbtn');g.innerHTML='';
+  google.accounts.id.renderButton(g,{type:'standard',theme:'filled_black',size:'large',shape:'pill',text:'signin_with',logo_alignment:'left',width:Math.min(300,g.clientWidth||300)});
+  google.accounts.id.prompt();
+  setSignMsg('We only use your name and photo to greet you. Your scores stay on this device.');
+}
+$('userBtn').onclick=e=>{e.stopPropagation();const m=$('userMenu');m.hidden=!m.hidden;$('userBtn').setAttribute('aria-expanded',String(!m.hidden))};
+document.addEventListener('click',e=>{if(!$('user').contains(e.target))$('userMenu').hidden=true});
+$('signOutBtn').onclick=signOut;
+addEventListener('online',()=>{if(S.mode==='signin')showSignIn()});
 
 function resize(){const r=cv.getBoundingClientRect(),d=Math.min(2,window.devicePixelRatio||1);W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);draw(performance.now()/1000)}
 const ro=new ResizeObserver(resize);ro.observe(cv);
@@ -276,8 +358,8 @@ function loop(ts){
   requestAnimationFrame(loop);
 }
 
-function show(card){['startCard','overCard','pauseCard'].forEach(id=>$(id).hidden=id!==card);$('overlay').hidden=!card}
-function start(){audio();sfx.start();reset();S.mode='play';show(null);$('pauseBtn').textContent='II'}
+function show(card){['signCard','startCard','overCard','pauseCard'].forEach(id=>$(id).hidden=id!==card);$('overlay').hidden=!card}
+function start(){if(!user){S.mode='signin';return showSignIn()}audio();sfx.start();reset();S.mode='play';show(null);$('pauseBtn').textContent='II'}
 function end(){
   S.mode='over';const nb=S.score>S.best;if(nb){S.best=S.score;saveBest()}
   if(nb&&S.score>0)sfx.best();else{sfx.hit();sfx.over()}
@@ -291,7 +373,7 @@ $('muteBtn').onclick=()=>setMute(!muted);
 $('muteBtn').classList.toggle('muted',muted);
 addEventListener('pointerdown',()=>{if(!muted)audio()},{once:true});
 $('playBtn').onclick=start;$('againBtn').onclick=start;$('resumeBtn').onclick=pause;
-$('pauseBtn').onclick=()=>{if(S.mode==='start'||S.mode==='over')start();else pause()};
+$('pauseBtn').onclick=()=>{if(S.mode==='signin')return;if(S.mode==='start'||S.mode==='over')start();else pause()};
 addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if(k==='arrowleft'||k==='a'){keys.l=true;e.preventDefault()}
@@ -314,7 +396,7 @@ hold($('leftBtn'),'l');hold($('rightBtn'),'r');
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.mode==='play')pause()});
 
 window.claude?.hot?.snapshot?.(()=>({best:S.best}));
-function boot(d){loadBest(d);resize();pose();hud();show('startCard');requestAnimationFrame(loop)}
+function boot(d){user=readSession();resize();pose();loadBest();renderUser();if(user)signedIn();else{S.mode='signin';showSignIn()}requestAnimationFrame(loop)}
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
 }
 </script>
